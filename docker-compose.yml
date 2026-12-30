@@ -1,0 +1,25 @@
+services:
+  echoai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        RUST_TARGET_CPU: haswell
+    image: echoai:latest
+    container_name: echoai-studio
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7860:7860"
+    volumes:
+      - ./data:/home/app/.vieneu
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "7860"
+      VIENEU_AUTOLOAD: "1"
+      VIENEU_THREADS: "6"
+      VIENEU_ACOUSTIC_THREADS: "2"
+      VIENEU_CODEC_THREADS: "6"
+      VIENEU_SPIN: "1"
+      # Optional security (uncomment if deploying publicly with auth):
+      # VIENEU_WEB_AUTH: "admin:strong-password"
+      # VIENEU_API_KEY: "your-secret-api-key"

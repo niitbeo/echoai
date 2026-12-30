@@ -1,0 +1,29 @@
+EchoAI
+Copyright (c) 2026 EchoAI Contributors
+
+This product includes software and model assets developed by third parties
+under open-source licenses:
+
+1. VieNeu-TTS & VieNeu-TTS v3 Turbo (model weights, architecture & 25 preset voices)
+   - Author: Pham Nguyen Ngoc Bao (pnnbao97 / pnnbao-ump)
+   - Source: https://github.com/pnnbao97/VieNeu-TTS
+   - Model:  https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo
+   - License: Apache License 2.0
+
+2. sea-g2p (Vietnamese & English Text Normalization and G2P)
+   - Author: Pham Nguyen Ngoc Bao (pnnbao97)
+   - Source: https://github.com/pnnbao97/sea-g2p
+   - License: Apache License 2.0
+
+3. MOSS-Audio-Tokenizer-Nano (48 kHz neural audio codec used in v3 Turbo)
+   - Author: OpenMOSS-Team
+   - Source: https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano
+   - License: Apache License 2.0
+
+4. ONNX Runtime
+   - Copyright (c) Microsoft Corporation
+   - Source: https://github.com/microsoft/onnxruntime
+   - License: MIT License
+
+All original copyright, license, and attribution notices from upstream
+components are preserved in accordance with Section 4 of the Apache License 2.0.

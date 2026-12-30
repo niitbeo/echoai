@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EchoAI | Phòng tổng hợp và nhân bản giọng nói tiếng Việt</title>
+  <meta name="description" content="EchoAI — Phòng tổng hợp, phát tức thì và nhân bản giọng nói tiếng Việt 48 kHz viết thuần bằng Rust và ONNX Runtime.">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preload" href="/api/voices" as="fetch" crossorigin="anonymous">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#tts">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="24" height="24" stroke="currentColor" stroke-width="1.5" />
+          <line x1="2" y1="14" x2="26" y2="14" stroke="currentColor" stroke-width="1" />
+          <line x1="9" y1="8" x2="9" y2="20" stroke="currentColor" stroke-width="1.75" />
+          <line x1="14" y1="5" x2="14" y2="23" stroke="currentColor" stroke-width="1.75" />
+          <line x1="19" y1="10" x2="19" y2="18" stroke="currentColor" stroke-width="1.75" />
+        </svg>
+        <span class="brand-name">EchoAI</span>
+      </a>
+
+      <nav class="mode-tabs" role="tablist" aria-label="Chế độ làm việc">
+        <button id="tab-tts" class="mode-tab" type="button" role="tab" aria-selected="true" aria-controls="panel-tts" data-tab="tts">
+          <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M3 10h2m3-5v10m4-7v4m3-6v8m2-4h0" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" />
+          </svg>
+          <span>Tổng hợp giọng</span>
+        </button>
+        <button id="tab-clone" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-clone" data-tab="clone">
+          <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="7.5" y="3" width="5" height="9" rx="2.5" stroke="currentColor" stroke-width="1.5" />
+            <path d="M4.5 10.5a5.5 5.5 0 0 0 11 0M10 16v2.5M7 18.5h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" />
+          </svg>
+          <span>Nhân bản giọng</span>
+        </button>
+        <button id="tab-conversation" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-conversation" data-tab="conversation">
+          <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="2.5" y="3.5" width="10" height="7" stroke="currentColor" stroke-width="1.5" />
+            <path d="M7.5 10.5v6h10v-7h-5" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+          <span>Hội thoại đa giọng</span>
+        </button>
+      </nav>
+
+      <div class="engine-bar">
+        <label class="visually-hidden" for="model-select">Cấu hình động cơ</label>
+        <select id="model-select" class="select select-compact" aria-label="Cấu hình động cơ">
+          <option value="v3turbo:fp32">v3 Turbo (ONNX fp32)</option>
+          <option value="v3turbo:int8">v3 Turbo (ONNX int8)</option>
+          <option value="v3nano:fp32">v3 Nano (24 kHz nhẹ)</option>
+        </select>
+        <button id="btn-load-model" class="btn" type="button">Nạp động cơ</button>
+        <div id="engine-status" class="status-chip" role="status" aria-live="polite" data-state="loading">Đang kiểm tra…</div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container studio-main">
+    <h1 class="visually-hidden">EchoAI: Phòng tổng hợp và nhân bản giọng nói tiếng Việt</h1>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         TAB 1: TỔNG HỢP GIỌNG NÓI (TTS)
+    ════════════════════════════════════════════════════════════════════════ -->
+    <section id="panel-tts" class="workspace-grid" role="tabpanel" aria-labelledby="tab-tts">
+      <div class="pane pane-primary">
+        <div class="pane-section">
+          <div class="section-header">
+            <h2 class="section-title">Kịch bản văn bản</h2>
+            <span id="tts-active-voice-label" class="section-meta">Giọng đang chọn: Chưa chọn</span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="tts-text">
+              <span>Nội dung cần đọc</span>
+              <span id="tts-counter" class="mono-figure">0 ký tự</span>
+            </label>
+            <textarea id="tts-text" class="textarea" placeholder="Nhập văn bản tiếng Việt hoặc song ngữ Anh Việt tại đây…">Xin chào mọi người! [hắng giọng] Đây là phòng âm học EchoAI chạy hoàn toàn bằng Rust trên máy chủ riêng ở tần số lấy mẫu 48 kHz. Tốc độ xử lý nhanh, giọng đọc tự nhiên, phù hợp để nhân bản giọng nói và sản xuất bài giảng chuyên nghiệp. [cười]</textarea>
+          </div>
+
+          <div class="toolbar-row">
+            <div class="cue-group" aria-label="Chèn tín hiệu biểu cảm">
+              <button class="cue-btn" type="button" data-cue="[cười]">Chèn [cười]</button>
+              <button class="cue-btn" type="button" data-cue="[thở dài]">Chèn [thở dài]</button>
+              <button class="cue-btn" type="button" data-cue="[hắng giọng]">Chèn [hắng giọng]</button>
+              <button id="btn-tts-clear" class="btn btn-ghost btn-sm" type="button">Xóa chữ</button>
+            </div>
+            <label class="checkbox-inline">
+              <input id="tts-math-mode" type="checkbox">
+              <span>Đọc công thức toán</span>
+            </label>
+          </div>
+
+          <div class="action-bar">
+            <div class="action-buttons">
+              <button id="btn-tts-generate" class="btn btn-primary" type="button">
+                <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <polygon points="6,4 16,10 6,16" stroke="currentColor" stroke-width="1.5" fill="none" />
+                </svg>
+                <span>Tổng hợp giọng nói</span>
+              </button>
+              <button id="btn-tts-stream" class="btn" type="button">Phát tức thì (Stream)</button>
+              <button id="btn-tts-sample" class="btn btn-ghost" type="button">Văn bản mẫu</button>
+            </div>
+            <span id="tts-estimate" class="mono-figure">Ước tính 14 giây</span>
+          </div>
+
+          <div id="tts-alert" class="inline-alert" role="alert" hidden></div>
+
+          <details class="params-disclosure">
+            <summary class="params-summary">Thông số lấy mẫu kỹ thuật</summary>
+            <div class="params-grid">
+              <div class="range-field">
+                <label class="range-head" for="param-temp">
+                  <span>Độ biến thiên (Temperature)</span>
+                  <span id="val-temp" class="mono-figure">0.80</span>
+                </label>
+                <input id="param-temp" class="range-input" type="range" min="0.1" max="1.5" step="0.05" value="0.80">
+              </div>
+              <div class="range-field">
+                <label class="range-head" for="param-topk">
+                  <span>Top-K</span>
+                  <span id="val-topk" class="mono-figure">25</span>
+                </label>
+                <input id="param-topk" class="range-input" type="range" min="5" max="100" step="1" value="25">
+              </div>
+              <div class="range-field">
+                <label class="range-head" for="param-topp">
+                  <span>Top-P</span>
+                  <span id="val-topp" class="mono-figure">0.95</span>
+                </label>
+                <input id="param-topp" class="range-input" type="range" min="0.5" max="1.0" step="0.01" value="0.95">
+              </div>
+              <div class="range-field">
+                <label class="range-head" for="param-rep">
+                  <span>Chống lặp âm (Repetition penalty)</span>
+                  <span id="val-rep" class="mono-figure">1.20</span>
+                </label>
+                <input id="param-rep" class="range-input" type="range" min="1.0" max="1.6" step="0.05" value="1.20">
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Signature: Acoustic Elevation & Waveform Monitor -->
+        <div class="pane-section pane-section-muted monitor-stage">
+          <div class="section-header">
+            <h2 class="section-title">Bàn đo sóng âm đầu ra</h2>
+            <span id="tts-monitor-caption" class="section-meta">Định dạng WAV 16-bit PCM</span>
+          </div>
+
+          <div id="tts-empty" class="state-panel">
+            <p class="state-title">Chưa có bản thu nào trong bàn đo</p>
+            <p class="state-desc">Chọn một giọng ở danh mục bên phải rồi bấm Tổng hợp giọng nói để xem dạng sóng âm, đo tốc độ RTF và tải tệp WAV chất lượng gốc.</p>
+          </div>
+
+          <div id="tts-loading" class="state-panel" hidden>
+            <p class="state-title">Đang tổng hợp tín hiệu âm thanh…</p>
+            <div class="skeleton-bars" aria-hidden="true">
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+            </div>
+          </div>
+
+          <div id="tts-player-shell" class="waveform-shell" hidden>
+            <div id="tts-wave-wrap" class="waveform-canvas-wrap" title="Nhấp vào sóng âm để tua nhanh">
+              <canvas id="tts-wave-canvas" class="waveform-canvas" aria-label="Biểu đồ sóng âm đầu ra"></canvas>
+            </div>
+            <div class="waveform-controls">
+              <div class="transport-group">
+                <button id="tts-play-btn" class="btn btn-sm" type="button">Phát</button>
+                <span id="tts-time-readout" class="mono-figure">00:00.0 / 00:00.0</span>
+              </div>
+              <a id="tts-download-btn" class="btn btn-sm" href="#" download="echoai-output.wav">Tải tệp WAV</a>
+            </div>
+            <div class="telemetry-strip">
+              <div class="telemetry-cell">
+                <span class="telemetry-label">Thời lượng</span>
+                <span id="m-duration" class="telemetry-value">0.00 s</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="telemetry-label">Thời gian xử lý</span>
+                <span id="m-gentime" class="telemetry-value">0.00 s</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="telemetry-label">Hệ số RTF</span>
+                <span id="m-rtf" class="telemetry-value">0.00</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="telemetry-label">Tần số mẫu</span>
+                <span id="m-rate" class="telemetry-value">48 kHz</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="history-block" hidden>
+            <div class="section-header">
+              <h3 class="section-title">Lịch sử bản thu trong phiên</h3>
+              <button id="btn-clear-history" class="btn btn-ghost btn-sm" type="button">Xóa lịch sử</button>
+            </div>
+            <ul id="history-list" class="history-list"></ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Architectural Column: Voice Directory Table -->
+      <aside class="pane">
+        <div class="pane-section">
+          <div class="section-header">
+            <h2 class="section-title">Danh mục giọng nói</h2>
+            <span id="voice-count-meta" class="mono-figure">0 giọng</span>
+          </div>
+
+          <div class="filter-bar">
+            <label class="visually-hidden" for="voice-search">Tìm kiếm giọng nói</label>
+            <input id="voice-search" class="input" type="search" placeholder="Tìm theo tên hoặc mô tả giọng…">
+            <div class="filter-pills" role="group" aria-label="Lọc danh mục giọng">
+              <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">Tất cả</button>
+              <button class="filter-btn" type="button" data-filter="user" aria-pressed="false">Đã nhân bản</button>
+              <button class="filter-btn" type="button" data-filter="featured" aria-pressed="false">Nổi bật</button>
+              <button class="filter-btn" type="button" data-filter="female" aria-pressed="false">Nữ</button>
+              <button class="filter-btn" type="button" data-filter="male" aria-pressed="false">Nam</button>
+            </div>
+          </div>
+
+          <div id="voices-loading" class="state-panel">
+            <p class="state-title">Đang nạp danh mục giọng từ động cơ…</p>
+            <p class="state-desc">Lần khởi động đầu tiên trên máy mới có thể mất một chút thời gian để tải trọng số ONNX từ Hugging Face.</p>
+          </div>
+
+          <div id="voices-empty" class="state-panel" hidden>
+            <p class="state-title">Không tìm thấy giọng phù hợp</p>
+            <p class="state-desc">Thử đổi từ khóa tìm kiếm, bỏ bộ lọc hoặc chuyển sang thẻ Nhân bản giọng để thêm giọng mới.</p>
+          </div>
+
+          <div id="voices-table-wrap" class="voice-table-wrap" hidden>
+            <table class="voice-table">
+              <thead>
+                <tr>
+                  <th>Tên giọng và đặc tính</th>
+                  <th>Phân loại</th>
+                  <th>Tác vụ</th>
+                </tr>
+              </thead>
+              <tbody id="voices-tbody"></tbody>
+            </table>
+          </div>
+          <div id="voices-pager" class="table-pager" hidden>
+            <span id="voices-page-info" class="mono-figure">Trang 1 / 1</span>
+            <div class="action-buttons">
+              <button id="btn-page-prev" class="btn btn-sm" type="button">Trang trước</button>
+              <button id="btn-page-next" class="btn btn-sm" type="button">Trang sau</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         TAB 2: NHÂN BẢN GIỌNG NÓI (VOICE CLONING)
+    ════════════════════════════════════════════════════════════════════════ -->
+    <section id="panel-clone" class="workspace-grid" role="tabpanel" aria-labelledby="tab-clone" hidden>
+      <div class="pane pane-primary">
+        <div class="pane-section">
+          <div class="section-header">
+            <h2 class="section-title">Nạp mẫu giọng nguồn</h2>
+            <span id="ref-duration-badge" class="mono-figure">Chưa có mẫu</span>
+          </div>
+
+          <div class="capture-grid">
+            <label id="clone-dropzone" class="dropzone" for="clone-file-input">
+              <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M10 13V4m0 0-3.5 3.5M10 4l3.5 3.5M3.5 14v2.5h13V14" stroke="currentColor" stroke-width="1.5" stroke-linecap="square" />
+              </svg>
+              <span class="state-title">Chọn hoặc kéo thả tệp âm thanh</span>
+              <span class="field-hint">Hỗ trợ WAV, MP3, M4A, FLAC, OGG (tối ưu 3 đến 8 giây)</span>
+              <input id="clone-file-input" class="visually-hidden" type="file" accept=".wav,.mp3,.m4a,.flac,.ogg,.webm,audio/*">
+            </label>
+
+            <div class="recorder-box">
+              <div class="recorder-head">
+                <span class="state-title">Thu trực tiếp từ micro</span>
+                <span id="rec-timer" class="mono-figure">0.0 s</span>
+              </div>
+              <canvas id="rec-meter" class="meter-canvas" aria-hidden="true"></canvas>
+              <div class="action-buttons">
+                <button id="btn-rec-toggle" class="btn btn-sm" type="button">Bắt đầu ghi âm</button>
+                <span id="rec-hint" class="field-hint">Nói rõ trong 5 giây</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="ref-wave-shell" class="waveform-shell" hidden>
+            <div id="ref-wave-wrap" class="waveform-canvas-wrap" title="Nhấp để nghe từ vị trí bất kỳ">
+              <canvas id="ref-wave-canvas" class="waveform-canvas" aria-label="Sóng âm mẫu giọng nguồn"></canvas>
+            </div>
+            <div class="waveform-controls">
+              <div class="transport-group">
+                <button id="ref-play-btn" class="btn btn-sm" type="button">Nghe mẫu</button>
+                <span id="ref-time-readout" class="mono-figure">00:00.0 / 00:00.0</span>
+              </div>
+              <button id="btn-ref-clear" class="btn btn-ghost btn-sm" type="button">Gỡ mẫu</button>
+            </div>
+          </div>
+
+          <div id="ref-duration-alert" class="inline-alert" data-kind="warning" hidden></div>
+        </div>
+
+        <div class="pane-section">
+          <div class="section-header">
+            <h2 class="section-title">Lưu hồ sơ giọng và đọc thử</h2>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label" for="clone-name">Tên giọng mới</label>
+              <input id="clone-name" class="input" type="text" maxlength="40" placeholder="Ví dụ: MC Nam Hà Nội">
+            </div>
+            <div class="field">
+              <label class="field-label" for="clone-desc">Mô tả đặc tính (tùy chọn)</label>
+              <input id="clone-desc" class="input" type="text" maxlength="80" placeholder="Trầm ấm, đọc tin tức">
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="clone-preview-text">Văn bản đọc thử sau khi nhân bản</label>
+            <textarea id="clone-preview-text" class="textarea textarea-sm">Xin chào, đây là giọng nói vừa được nhân bản bằng EchoAI ở tần số lấy mẫu 48 kHz. Giọng nghe rất tự nhiên và giữ nguyên âm sắc gốc.</textarea>
+          </div>
+
+          <div class="toolbar-row">
+            <label class="checkbox-inline">
+              <input id="clone-denoise" type="checkbox" checked>
+              <span>Tự động khử nhiễu nền cho đoạn mẫu (Denoise)</span>
+            </label>
+          </div>
+
+          <div class="action-bar">
+            <div class="action-buttons">
+              <button id="btn-clone-save" class="btn btn-primary" type="button">Nhân bản và lưu vào thư viện</button>
+              <button id="btn-clone-preview" class="btn" type="button">Đọc thử không cần lưu</button>
+            </div>
+          </div>
+
+          <div id="clone-alert" class="inline-alert" role="alert" hidden></div>
+        </div>
+
+        <div class="pane-section pane-section-muted">
+          <div class="section-header">
+            <h2 class="section-title">Kết quả đọc thử giọng nhân bản</h2>
+          </div>
+
+          <div id="clone-result-empty" class="state-panel">
+            <p class="state-title">Chưa có bản đọc thử</p>
+            <p class="state-desc">Nạp đoạn mẫu 3 đến 8 giây rồi bấm Đọc thử không cần lưu để kiểm tra độ giống trước khi lưu cố định.</p>
+          </div>
+
+          <div id="clone-result-loading" class="state-panel" hidden>
+            <p class="state-title">Đang trích xuất đặc trưng giọng và tổng hợp bản đọc thử…</p>
+            <div class="skeleton-bars" aria-hidden="true">
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+            </div>
+          </div>
+
+          <div id="clone-player-shell" class="waveform-shell" hidden>
+            <div id="clone-wave-wrap" class="waveform-canvas-wrap">
+              <canvas id="clone-wave-canvas" class="waveform-canvas" aria-label="Biểu đồ sóng âm đọc thử"></canvas>
+            </div>
+            <div class="waveform-controls">
+              <div class="transport-group">
+                <button id="clone-play-btn" class="btn btn-sm" type="button">Phát</button>
+                <span id="clone-time-readout" class="mono-figure">00:00.0 / 00:00.0</span>
+              </div>
+              <a id="clone-download-btn" class="btn btn-sm" href="#" download="echoai-clone-preview.wav">Tải tệp WAV</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Saved Cloned Voices & Studio Standards -->
+      <aside class="pane">
+        <div class="pane-section">
+          <div class="section-header">
+            <h2 class="section-title">Thư viện giọng đã nhân bản</h2>
+            <span id="saved-count-meta" class="mono-figure">0 giọng</span>
+          </div>
+
+          <div id="saved-empty" class="state-panel">
+            <p class="state-title">Chưa có giọng cá nhân nào được lưu</p>
+            <p class="state-desc">Các giọng bạn lưu ở khung bên trái sẽ xuất hiện tại đây và tự động đồng bộ vào danh mục giọng cũng như chế độ Hội thoại.</p>
+          </div>
+
+          <div id="saved-table-wrap" class="voice-table-wrap" hidden>
+            <table class="voice-table">
+              <thead>
+                <tr>
+                  <th>Tên giọng</th>
+                  <th>Tác vụ</th>
+                </tr>
+              </thead>
+              <tbody id="saved-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="pane-section pane-section-muted">
+          <div class="section-header">
+            <h2 class="section-title">Quy chuẩn thu âm mẫu</h2>
+          </div>
+          <ul class="spec-list">
+            <li class="spec-item">
+              <span class="spec-key">Độ dài lý tưởng</span>
+              <span class="spec-val">Từ 3 đến 8 giây nói liên tục, không ngắt quãng dài</span>
+            </li>
+            <li class="spec-item">
+              <span class="spec-key">Môi trường thu</span>
+              <span class="spec-val">Phòng kín, không nhạc nền, chỉ có đúng một người nói</span>
+            </li>
+            <li class="spec-item">
+              <span class="spec-key">Ngữ điệu mẫu</span>
+              <span class="spec-val">Phong cách đọc của bản tổng hợp sẽ bám sát ngữ điệu đoạn mẫu</span>
+            </li>
+            <li class="spec-item">
+              <span class="spec-key">Lưu trữ lâu dài</span>
+              <span class="spec-val">Lưu dưới dạng vector đặc trưng trong thư mục người dùng, giữ nguyên khi khởi động lại VPS</span>
+            </li>
+          </ul>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════
+         TAB 3: HỘI THOẠI ĐA GIỌNG (CONVERSATION / PODCAST)
+    ════════════════════════════════════════════════════════════════════════ -->
+    <section id="panel-conversation" class="workspace-grid" role="tabpanel" aria-labelledby="tab-conversation" hidden>
+      <div class="pane pane-primary">
+        <div class="pane-section">
+          <div class="section-header">
+            <h2 class="section-title">Kịch bản hội thoại nhiều nhân vật</h2>
+            <button id="btn-add-turn" class="btn btn-sm" type="button">Thêm lượt thoại</button>
+          </div>
+
+          <div id="turn-list" class="turn-list"></div>
+
+          <div class="action-bar">
+            <div class="action-buttons">
+              <button id="btn-conv-generate" class="btn btn-primary" type="button">Tổng hợp toàn bộ hội thoại</button>
+            </div>
+            <div class="transport-group">
+              <label class="field-hint" for="conv-silence">Khoảng lặng chuyển lượt (ms)</label>
+              <input id="conv-silence" class="input" style="width: 96px;" type="number" min="0" max="2000" step="50" value="350">
+            </div>
+          </div>
+
+          <div id="conv-alert" class="inline-alert" role="alert" hidden></div>
+        </div>
+      </div>
+
+      <aside class="pane pane-section-muted">
+        <div class="pane-section">
+          <div class="section-header">
+            <h2 class="section-title">Bản thu hội thoại hoàn chỉnh</h2>
+          </div>
+
+          <div id="conv-empty" class="state-panel">
+            <p class="state-title">Chưa có bản thu hội thoại</p>
+            <p class="state-desc">Gán giọng nói cho từng nhân vật (kể cả giọng bạn vừa nhân bản) rồi bấm Tổng hợp toàn bộ hội thoại để ghép thành một tệp WAV duy nhất.</p>
+          </div>
+
+          <div id="conv-loading" class="state-panel" hidden>
+            <p class="state-title">Đang tổng hợp và ghép các lượt thoại…</p>
+            <div class="skeleton-bars" aria-hidden="true">
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+              <div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div>
+            </div>
+          </div>
+
+          <div id="conv-player-shell" class="waveform-shell" hidden>
+            <div id="conv-wave-wrap" class="waveform-canvas-wrap">
+              <canvas id="conv-wave-canvas" class="waveform-canvas" aria-label="Sóng âm hội thoại"></canvas>
+            </div>
+            <div class="waveform-controls">
+              <div class="transport-group">
+                <button id="conv-play-btn" class="btn btn-sm" type="button">Phát</button>
+                <span id="conv-time-readout" class="mono-figure">00:00.0 / 00:00.0</span>
+              </div>
+              <a id="conv-download-btn" class="btn btn-sm" href="#" download="echoai-conversation.wav">Tải tệp WAV</a>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="studio-footer">
+    <div class="container footer-inner">
+      <span>EchoAI · Nền tảng giọng nói thuần Rust (mô hình VieNeu-TTS v3 Turbo &amp; sea-g2p, Apache-2.0)</span>
+      <span class="mono-figure">API tương thích OpenAI: /v1/audio/speech</span>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
