@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EchoAI API | Tài liệu tích hợp cho ứng dụng Web &amp; LMS</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/studio.css">
+  <style>
+    .docs-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); gap: var(--space-5); align-items: start; }
+    @media (max-width: 980px) { .docs-grid { grid-template-columns: 1fr; } }
+    .code-block {
+      background: #14181f; color: #e8edf5; border: 1px solid var(--border-strong);
+      padding: var(--space-4); font-family: var(--font-mono); font-size: 0.8125rem;
+      line-height: 1.55; overflow-x: auto; white-space: pre; margin: 0;
+    }
+    .code-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: var(--space-2) var(--space-3); background: var(--surface-muted);
+      border: 1px solid var(--border-strong); border-bottom: 0;
+      font-size: 0.8125rem; font-weight: 500;
+    }
+    .ep-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    .ep-table th, .ep-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    .ep-table th { background: var(--surface-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .method-badge {
+      display: inline-block; padding: 2px 7px; font-family: var(--font-mono); font-size: 0.75rem;
+      font-weight: 600; border: 1px solid currentColor;
+    }
+    .m-get { color: #1d6f42; background: #eef8f1; }
+    .m-post { color: #9c2b15; background: #fdf1ee; }
+    .m-del { color: #8c1d18; background: #fbeaea; }
+    .stack-gap { display: flex; flex-direction: column; gap: var(--space-4); }
+    .tester-result {
+      font-family: var(--font-mono); font-size: 0.8rem; background: var(--surface-muted);
+      border: 1px solid var(--border); padding: var(--space-3); white-space: pre-wrap; word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="/">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="24" height="24" stroke="currentColor" stroke-width="1.5" />
+          <line x1="2" y1="14" x2="26" y2="14" stroke="currentColor" stroke-width="1" />
+          <line x1="9" y1="8" x2="9" y2="20" stroke="currentColor" stroke-width="1.75" />
+          <line x1="14" y1="5" x2="14" y2="23" stroke="currentColor" stroke-width="1.75" />
+          <line x1="19" y1="10" x2="19" y2="18" stroke="currentColor" stroke-width="1.75" />
+        </svg>
+        <span class="brand-name">EchoAI API</span>
+      </a>
+      <div class="action-buttons">
+        <a class="btn btn-sm" href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI JSON</a>
+        <a class="btn btn-sm" href="/embed/echoai-sdk.js" target="_blank" rel="noopener">echoai-sdk.js</a>
+        <a class="btn btn-primary btn-sm" href="/">Mở phòng thu EchoAI</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container studio-main">
+    <div class="docs-grid">
+      <div class="pane stack-gap">
+        <section class="pane-section stack-gap">
+          <div class="section-header">
+            <h1 class="section-title">Tích hợp EchoAI vào Website khác (CORS sẵn sàng)</h1>
+            <span id="base-origin-badge" class="mono-figure"></span>
+          </div>
+          <p class="state-desc" style="max-width:none;">
+            Mọi điểm cuối đều đã bật <strong>CORS</strong> đầy đủ (<code>Access-Control-Allow-Origin</code> + expose <code>X-Audio-Duration</code>, <code>X-Gen-Time</code>, <code>X-RTF</code>, <code>X-Sample-Rate</code>), hỗ trợ trực tiếp trình duyệt web khác, hệ thống bài giảng LMS, Python, Node.js và OpenAI SDK.
+          </p>
+
+          <table class="ep-table">
+            <thead>
+              <tr><th>Phương thức</th><th>Đường dẫn</th><th>Chức năng &amp; Định dạng trả về</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="method-badge m-get">GET</span></td>
+                <td><code>/api/v1/voices</code></td>
+                <td>Lấy danh sách toàn bộ giọng cài sẵn (25) + giọng đã nhân bản (JSON).</td>
+              </tr>
+              <tr>
+                <td><span class="method-badge m-get">GET</span></td>
+                <td><code>/api/v1/tts?text=...&amp;voice=...</code></td>
+                <td>Trả thẳng <code>audio/wav</code> 48 kHz để nhúng trực tiếp vào thẻ <code>&lt;audio src="..."&gt;</code>.</td>
+              </tr>
+              <tr>
+                <td><span class="method-badge m-post">POST</span></td>
+                <td><code>/api/v1/tts</code></td>
+                <td>Trả <code>audio/wav</code> (mặc định) hoặc JSON Base64 khi truyền <code>"format": "json"</code>.</td>
+              </tr>
+              <tr>
+                <td><span class="method-badge m-post">POST</span></td>
+                <td><code>/api/v1/tts/stream</code></td>
+                <td>Phát tức thì (<code>audio/pcm</code> 16-bit 48 kHz, TTFA &lt; 1 giây).</td>
+              </tr>
+              <tr>
+                <td><span class="method-badge m-post">POST</span></td>
+                <td><code>/api/v1/voices/clone</code></td>
+                <td>Nhân bản &amp; lưu hồ sơ giọng mới theo tên người (<code>multipart/form-data</code>: <code>file</code>, <code>name</code>).</td>
+              </tr>
+              <tr>
+                <td><span class="method-badge m-del">DELETE</span></td>
+                <td><code>/api/v1/voices/{name}</code></td>
+                <td>Xóa hồ sơ giọng đã nhân bản khỏi thư viện.</td>
+              </tr>
+              <tr>
+                <td><span class="method-badge m-post">POST</span></td>
+                <td><code>/api/v1/conversation</code></td>
+                <td>Ghép hội thoại nhiều nhân vật thành 1 tệp WAV 48 kHz duy nhất.</td>
+              </tr>
+              <tr>
+                <td><span class="method-badge m-post">POST</span></td>
+                <td><code>/v1/audio/speech</code></td>
+                <td>Tương thích trực tiếp OpenAI SDK (<code>input</code>, <code>voice</code>, <code>response_format</code>).</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="pane-section stack-gap">
+          <h2 class="section-title">Cách 1 — Nhúng SDK 3 dòng vào bất kỳ trang Web nào (Nhanh nhất)</h2>
+          <div>
+            <div class="code-head">
+              <span>HTML + JavaScript (EchoAI Browser SDK)</span>
+              <button class="btn btn-sm" type="button" data-copy="code-sdk">Sao chép</button>
+            </div>
+            <pre id="code-sdk" class="code-block"></pre>
+          </div>
+        </section>
+
+        <section class="pane-section stack-gap">
+          <h2 class="section-title">Cách 2 — Gọi trực tiếp bằng fetch() (WAV hoặc JSON Base64)</h2>
+          <div>
+            <div class="code-head">
+              <span>JavaScript / React / Vue / Next.js</span>
+              <button class="btn btn-sm" type="button" data-copy="code-fetch">Sao chép</button>
+            </div>
+            <pre id="code-fetch" class="code-block"></pre>
+          </div>
+        </section>
+
+        <section class="pane-section stack-gap">
+          <h2 class="section-title">Cách 3 — Thẻ &lt;audio&gt; HTML thuần &amp; Python / cURL</h2>
+          <div>
+            <div class="code-head">
+              <span>HTML &lt;audio&gt; + cURL</span>
+              <button class="btn btn-sm" type="button" data-copy="code-curl">Sao chép</button>
+            </div>
+            <pre id="code-curl" class="code-block"></pre>
+          </div>
+        </section>
+      </div>
+
+      <aside class="pane">
+        <section class="pane-section stack-gap">
+          <div class="section-header">
+            <h2 class="section-title">Thử gọi API trực tiếp</h2>
+            <span class="mono-figure">POST /api/v1/tts</span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="try-voice">Chọn giọng (bao gồm giọng đã nhân bản)</label>
+            <select id="try-voice" class="select"></select>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="try-format">Định dạng trả về</label>
+            <select id="try-format" class="select">
+              <option value="wav">audio/wav (Nhị phân — nhẹ &amp; nhanh nhất)</option>
+              <option value="json">JSON + Base64 (data_url sẵn cho &lt;audio&gt;)</option>
+              <option value="stream">Streaming PCM16 (Phát tức thì &lt; 1s)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="try-text">Nội dung gửi lên API</label>
+            <textarea id="try-text" class="textarea textarea-sm">Xin chào! Đây là âm thanh được tạo trực tiếp từ EchoAI API ở chuẩn 48 kHz.</textarea>
+          </div>
+
+          <button id="btn-try-api" class="btn btn-primary" type="button">Gọi API &amp; Phát âm thanh</button>
+
+          <audio id="try-audio" controls style="width:100%;" hidden></audio>
+          <div id="try-output" class="tester-result">Sẵn sàng kiểm thử API…</div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script src="/embed/echoai-sdk.js"></script>
+  <script>
+    (function () {
+      const origin = location.origin;
+      document.getElementById("base-origin-badge").textContent = origin;
+
+      document.getElementById("code-sdk").textContent =
+`<script src="${origin}/embed/echoai-sdk.js"><\/script>
+<script>
+  const echo = EchoAI.create({ baseUrl: "${origin}" });
+
+  // 1) Phát tức thì dưới 1 giây (Stream PCM16 48 kHz)
+  await echo.stream("Xin chào các bạn sinh viên!", { voice: "Ngọc Huyền" });
+
+  // 2) Hoặc tạo tệp WAV / phát qua thẻ Audio
+  const res = await echo.speak("Bài giảng kiến trúc hiện đại.", { voice: "Hải Đăng" });
+  console.log("Thời lượng:", res.durationSec, "RTF:", res.rtf);
+<\/script>`;
+
+      document.getElementById("code-fetch").textContent =
+`// A) Lấy JSON có sẵn data_url (dễ dùng cho React / Vue / n8n)
+const resp = await fetch("${origin}/api/v1/tts", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    text: "Xin chào từ hệ thống bài giảng trực tuyến!",
+    voice: "Ngọc Huyền",
+    format: "json"
+  })
+});
+const data = await resp.json();
+new Audio(data.data_url).play(); // Phát ngay lập tức!
+
+// B) Hoặc nhận trực tiếp nhị phân audio/wav (tiết kiệm 33% băng thông)
+const wavResp = await fetch("${origin}/api/v1/tts", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ text: "Xin chào!", voice: "Ngọc Huyền" })
+});
+const blobUrl = URL.createObjectURL(await wavResp.blob());
+console.log("RTF:", wavResp.headers.get("X-RTF"));`;
+
+      document.getElementById("code-curl").textContent =
+`<!-- Nhúng trực tiếp không cần JS -->
+<audio controls src="${origin}/api/v1/tts?voice=Ngọc%20Huyền&text=Xin%20chào"></audio>
+
+# Gọi từ Backend (cURL / Python / PHP / Node.js)
+curl -X POST "${origin}/api/v1/tts" \\
+  -H "Content-Type: application/json" \\
+  -d '{"text":"Xin chào!","voice":"Ngọc Huyền"}' --output speech.wav
+
+# Hoặc trả về JSON Base64
+curl -X POST "${origin}/api/v1/tts" \\
+  -H "Content-Type: application/json" \\
+  -d '{"text":"Xin chào!","voice":"Ngọc Huyền","format":"json"}'`;
+
+      document.querySelectorAll("[data-copy]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const text = document.getElementById(btn.dataset.copy).textContent;
+          await navigator.clipboard.writeText(text);
+          const old = btn.textContent;
+          btn.textContent = "Đã chép";
+          setTimeout(() => (btn.textContent = old), 1200);
+        });
+      });
+
+      const voiceSel = document.getElementById("try-voice");
+      const outEl = document.getElementById("try-output");
+      const audioEl = document.getElementById("try-audio");
+      const echo = window.EchoAI.create({ baseUrl: origin });
+
+      echo.listVoices().then((data) => {
+        const list = data.voices || [];
+        voiceSel.innerHTML = "";
+        list.forEach((v) => {
+          const opt = document.createElement("option");
+          opt.value = v.name;
+          opt.textContent = (v.is_user ? "[Đã nhân bản] " : "") + v.name + (v.description ? " — " + v.description : "");
+          voiceSel.appendChild(opt);
+        });
+      }).catch((e) => {
+        outEl.textContent = "Không tải được danh sách giọng: " + e.message;
+      });
+
+      document.getElementById("btn-try-api").addEventListener("click", async () => {
+        const text = document.getElementById("try-text").value.trim();
+        const voice = voiceSel.value;
+        const fmt = document.getElementById("try-format").value;
+        if (!text) return;
+        outEl.textContent = "Đang gọi API…";
+        audioEl.hidden = true;
+        try {
+          if (fmt === "stream") {
+            const info = await echo.stream(text, {
+              voice,
+              onFirstAudio: (ms) => { outEl.textContent = "Đang phát trực tiếp! TTFA = " + ms + " ms…"; }
+            });
+            outEl.textContent = JSON.stringify({
+              endpoint: "POST /api/v1/tts/stream",
+              voice,
+              ttfa_ms: info.ttfaMs,
+              duration_sec: Number(info.durationSec.toFixed(2)),
+              sample_rate: info.sampleRate
+            }, null, 2);
+          } else if (fmt === "json") {
+            const res = await echo.synthesize(text, { voice, format: "json" });
+            audioEl.src = res.data_url;
+            audioEl.hidden = false;
+            audioEl.play().catch(() => {});
+            const preview = Object.assign({}, res, {
+              audio_base64: res.audio_base64.slice(0, 48) + "… (" + res.audio_base64.length + " chars)",
+              data_url: res.data_url.slice(0, 56) + "…"
+            });
+            outEl.textContent = JSON.stringify(preview, null, 2);
+          } else {
+            const res = await echo.synthesize(text, { voice, format: "wav" });
+            audioEl.src = res.url;
+            audioEl.hidden = false;
+            audioEl.play().catch(() => {});
+            outEl.textContent = JSON.stringify({
+              endpoint: "POST /api/v1/tts",
+              voice,
+              bytes: res.blob.size,
+              duration_sec: res.durationSec,
+              gen_time_sec: res.genTimeSec,
+              rtf: res.rtf,
+              sample_rate: res.sampleRate
+            }, null, 2);
+          }
+        } catch (err) {
+          outEl.textContent = "Lỗi: " + err.message;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

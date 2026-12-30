@@ -6,8 +6,8 @@ mod voices;
 
 use axum::{
     body::Body,
-    extract::{DefaultBodyLimit, Multipart, Path, State},
-    http::{header, HeaderMap, HeaderValue, Request, StatusCode},
+    extract::{DefaultBodyLimit, Multipart, Path, Query, State},
+    http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -23,11 +23,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::RwLock;
 use tokio_stream::wrappers::ReceiverStream;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing::{error, info};
 use voices::{VoiceStore, VoiceSummary};
 
-// Nhúng toàn bộ giao diện Kiến trúc ngay trong 1 file binary Rust duy nhất
+// Nhúng toàn bộ giao diện Kiến trúc, tài liệu API và Browser SDK ngay trong 1 binary Rust duy nhất
 const INDEX_HTML: &str = include_str!("../../apps/web_ui/index.html");
+const DOCS_HTML: &str = include_str!("../../apps/web_ui/docs.html");
+const ECHOAI_SDK_JS: &str = include_str!("../../apps/web_ui/echoai-sdk.js");
 const STUDIO_CSS: &str = include_str!("../../apps/web_ui/studio.css");
 const TOKENS_CSS: &str = include_str!("../../apps/web_ui/tokens.css");
 const BASE_CSS: &str = include_str!("../../apps/web_ui/base.css");
@@ -100,6 +103,8 @@ impl PrecompressedAsset {
 
 struct StaticBundle {
     index_html: PrecompressedAsset,
+    docs_html: PrecompressedAsset,
+    sdk_js: PrecompressedAsset,
     studio_css_bundle: PrecompressedAsset,
     tokens_css: PrecompressedAsset,
     base_css: PrecompressedAsset,
@@ -119,6 +124,16 @@ impl StaticBundle {
                 INDEX_HTML.as_bytes().to_vec(),
                 "text/html; charset=utf-8",
                 "public, max-age=60, must-revalidate",
+            ),
+            docs_html: PrecompressedAsset::new(
+                DOCS_HTML.as_bytes().to_vec(),
+                "text/html; charset=utf-8",
+                "public, max-age=60, must-revalidate",
+            ),
+            sdk_js: PrecompressedAsset::new(
+                ECHOAI_SDK_JS.as_bytes().to_vec(),
+                "application/javascript; charset=utf-8",
+                "public, max-age=3600",
             ),
             studio_css_bundle: PrecompressedAsset::new(
                 combined_css.into_bytes(),
@@ -147,6 +162,45 @@ impl StaticBundle {
             ),
         }
     }
+}
+
+fn build_cors_layer() -> CorsLayer {
+    let origins_raw = std::env::var("ECHOAI_CORS_ORIGINS").unwrap_or_else(|_| "*".to_string());
+    let trimmed = origins_raw.trim();
+    let allow_origin = if trimmed.is_empty() || trimmed == "*" {
+        AllowOrigin::any()
+    } else {
+        let list: Vec<HeaderValue> = trimmed
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| HeaderValue::from_str(s).ok())
+            .collect();
+        if list.is_empty() {
+            AllowOrigin::any()
+        } else {
+            AllowOrigin::list(list)
+        }
+    };
+
+    CorsLayer::new()
+        .allow_origin(allow_origin)
+        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            header::ACCEPT,
+            HeaderName::from_static("x-api-key"),
+        ])
+        .expose_headers([
+            HeaderName::from_static("x-sample-rate"),
+            HeaderName::from_static("x-audio-duration"),
+            HeaderName::from_static("x-gen-time"),
+            HeaderName::from_static("x-rtf"),
+            HeaderName::from_static("x-profile"),
+            header::CONTENT_DISPOSITION,
+        ])
+        .max_age(std::time::Duration::from_secs(86400))
 }
 
 #[derive(Clone, Serialize)]
@@ -187,8 +241,19 @@ async fn auth_middleware(
     req: Request<Body>,
     next: Next,
 ) -> Response {
+    // Cho phép CORS preflight OPTIONS và các route health/docs/SDK công khai
+    if req.method() == Method::OPTIONS {
+        return next.run(req).await;
+    }
     let path = req.uri().path();
-    if path == "/health" || path == "/favicon.ico" || path == "/favicon.svg" {
+    if path == "/health"
+        || path == "/favicon.ico"
+        || path == "/favicon.svg"
+        || path == "/docs"
+        || path == "/api/docs"
+        || path == "/api/openapi.json"
+        || path == "/embed/echoai-sdk.js"
+    {
         return next.run(req).await;
     }
     let auth_hdr = req
@@ -196,12 +261,19 @@ async fn auth_middleware(
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
+    let x_api_key = req
+        .headers()
+        .get("x-api-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
 
     if let Some(ref key) = st.api_key {
-        if let Some(tok) = auth_hdr.strip_prefix("Bearer ") {
-            if tok == key {
-                return next.run(req).await;
-            }
+        let bearer_ok = auth_hdr
+            .strip_prefix("Bearer ")
+            .map(|tok| tok == key)
+            .unwrap_or(false);
+        if bearer_ok || (!x_api_key.is_empty() && x_api_key == key) {
+            return next.run(req).await;
         }
     }
 
@@ -225,7 +297,7 @@ async fn auth_middleware(
             .into_response();
     }
 
-    if st.api_key.is_some() && path.starts_with("/v1/") {
+    if st.api_key.is_some() && (path.starts_with("/v1/") || path.starts_with("/api/v1/")) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({"detail": "Invalid API key"})),
@@ -295,6 +367,12 @@ fn spawn_load_model(st: Arc<AppState>, precision: String) {
 
 async fn serve_index(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     st.bundle.index_html.serve(&headers)
+}
+async fn serve_docs(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    st.bundle.docs_html.serve(&headers)
+}
+async fn serve_sdk_js(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    st.bundle.sdk_js.serve(&headers)
 }
 async fn serve_studio_css(State(st): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     st.bundle.studio_css_bundle.serve(&headers)
@@ -371,10 +449,26 @@ async fn api_voices(State(st): State<Arc<AppState>>) -> Json<VoicesResp> {
     Json(VoicesResp { status, voices })
 }
 
+async fn api_v1_voices(State(st): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let store = st.voices.read().await;
+    let voices = store.list_summaries();
+    let count = voices.len();
+    let user_count = store.user_count();
+    let default_voice = store.default_voice.clone();
+    Json(serde_json::json!({
+        "count": count,
+        "user_count": user_count,
+        "default_voice": default_voice,
+        "voices": voices,
+    }))
+}
+
 #[derive(Deserialize)]
 struct TtsReq {
     text: String,
     voice: Option<String>,
+    #[serde(default, alias = "response_format")]
+    format: Option<String>,
     #[serde(default = "default_temp")]
     temperature: f32,
     #[serde(default = "default_topk")]
@@ -391,6 +485,18 @@ fn default_topk() -> usize { 25 }
 fn default_topp() -> f32 { 0.95 }
 fn default_rep() -> f32 { 1.2 }
 fn default_maxchars() -> usize { 256 }
+
+#[derive(Deserialize)]
+struct TtsQuery {
+    text: String,
+    voice: Option<String>,
+    format: Option<String>,
+    temperature: Option<f32>,
+    top_k: Option<usize>,
+    top_p: Option<f32>,
+    repetition_penalty: Option<f32>,
+    max_chars: Option<usize>,
+}
 
 fn err_resp(code: StatusCode, msg: impl ToString) -> Response {
     (code, Json(serde_json::json!({"detail": msg.to_string()}))).into_response()
@@ -419,6 +525,41 @@ fn wav_response(
     (StatusCode::OK, headers, wav_bytes).into_response()
 }
 
+fn json_audio_response(
+    voice_name: String,
+    wav_bytes: Vec<u8>,
+    sr: usize,
+    dur: f32,
+    gen: f32,
+    profile_hdr: Option<String>,
+) -> Response {
+    let rtf = if dur > 0.0 { gen / dur } else { 0.0 };
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&wav_bytes);
+    let data_url = format!("data:audio/wav;base64,{b64}");
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert("X-Sample-Rate", HeaderValue::from_str(&sr.to_string()).unwrap());
+    headers.insert("X-Audio-Duration", HeaderValue::from_str(&format!("{dur:.2}")).unwrap());
+    headers.insert("X-Gen-Time", HeaderValue::from_str(&format!("{gen:.2}")).unwrap());
+    headers.insert("X-RTF", HeaderValue::from_str(&format!("{rtf:.2}")).unwrap());
+    (
+        StatusCode::OK,
+        headers,
+        Json(serde_json::json!({
+            "voice": voice_name,
+            "mime_type": "audio/wav",
+            "sample_rate": sr,
+            "duration_sec": (dur * 100.0).round() / 100.0,
+            "gen_time_sec": (gen * 100.0).round() / 100.0,
+            "rtf": (rtf * 100.0).round() / 100.0,
+            "profile": profile_hdr,
+            "audio_base64": b64,
+            "data_url": data_url,
+        })),
+    )
+        .into_response()
+}
+
 fn pcm16_le_bytes(samples: &[f32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(samples.len() * 2);
     for &s in samples {
@@ -428,15 +569,43 @@ fn pcm16_le_bytes(samples: &[f32]) -> Vec<u8> {
     out
 }
 
+async fn api_tts_get(State(st): State<Arc<AppState>>, Query(q): Query<TtsQuery>) -> Response {
+    api_tts(
+        State(st),
+        Json(TtsReq {
+            text: q.text,
+            voice: q.voice,
+            format: q.format,
+            temperature: q.temperature.unwrap_or_else(default_temp),
+            top_k: q.top_k.unwrap_or_else(default_topk),
+            top_p: q.top_p.unwrap_or_else(default_topp),
+            repetition_penalty: q.repetition_penalty.unwrap_or_else(default_rep),
+            max_chars: q.max_chars.unwrap_or_else(default_maxchars),
+        }),
+    )
+    .await
+}
+
 async fn api_tts(State(st): State<Arc<AppState>>, Json(req): Json<TtsReq>) -> Response {
     let text = req.text.trim().to_string();
     if text.is_empty() {
         return err_resp(StatusCode::BAD_REQUEST, "Văn bản không được để trống.");
     }
-    let voice_entry = {
+    let want_json = req
+        .format
+        .as_deref()
+        .map(|f| f.eq_ignore_ascii_case("json") || f.eq_ignore_ascii_case("base64"))
+        .unwrap_or(false);
+    let (voice_name, voice_entry) = {
         let store = st.voices.read().await;
+        let resolved_name = req
+            .voice
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&store.default_voice)
+            .to_string();
         match store.get(req.voice.as_deref()) {
-            Ok(v) => v.clone(),
+            Ok(v) => (resolved_name, v.clone()),
             Err(e) => return err_resp(StatusCode::BAD_REQUEST, e),
         }
     };
@@ -470,7 +639,13 @@ async fn api_tts(State(st): State<Arc<AppState>>, Json(req): Json<TtsReq>) -> Re
     .await;
 
     match res {
-        Ok(Ok((bytes, sr, dur, elapsed, prof))) => wav_response(bytes, sr, dur, elapsed, Some(prof)),
+        Ok(Ok((bytes, sr, dur, elapsed, prof))) => {
+            if want_json {
+                json_audio_response(voice_name, bytes, sr, dur, elapsed, Some(prof))
+            } else {
+                wav_response(bytes, sr, dur, elapsed, Some(prof))
+            }
+        }
         Ok(Err(e)) => err_resp(StatusCode::BAD_REQUEST, e),
         Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
@@ -806,6 +981,8 @@ async fn openai_voices(State(st): State<Arc<AppState>>) -> Json<serde_json::Valu
 struct OpenAISpeechReq {
     input: String,
     voice: Option<String>,
+    #[serde(default)]
+    response_format: Option<String>,
     #[serde(default = "default_temp")]
     temperature: f32,
     #[serde(default = "default_topk")]
@@ -820,19 +997,53 @@ async fn openai_speech(
     State(st): State<Arc<AppState>>,
     Json(req): Json<OpenAISpeechReq>,
 ) -> Response {
-    api_tts(
-        State(st),
-        Json(TtsReq {
-            text: req.input,
-            voice: req.voice,
-            temperature: req.temperature,
-            top_k: req.top_k,
-            top_p: req.top_p,
-            repetition_penalty: req.repetition_penalty,
-            max_chars: 256,
-        }),
-    )
-    .await
+    let tts_req = TtsReq {
+        text: req.input,
+        voice: req.voice,
+        format: req.response_format.clone(),
+        temperature: req.temperature,
+        top_k: req.top_k,
+        top_p: req.top_p,
+        repetition_penalty: req.repetition_penalty,
+        max_chars: 256,
+    };
+    if req
+        .response_format
+        .as_deref()
+        .map(|f| f.eq_ignore_ascii_case("pcm") || f.eq_ignore_ascii_case("stream"))
+        .unwrap_or(false)
+    {
+        return api_tts_stream(State(st), Json(tts_req)).await;
+    }
+    api_tts(State(st), Json(tts_req)).await
+}
+
+async fn api_openapi_json() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "openapi": "3.1.0",
+        "info": {
+            "title": "EchoAI Voice Synthesis & Cloning API",
+            "version": "1.3.0",
+            "description": "API tổng hợp giọng nói 48 kHz, phát tức thì PCM16 Streaming và nhân bản giọng nói tiếng Việt thuần Rust (CORS sẵn sàng cho mọi web ứng dụng)."
+        },
+        "paths": {
+            "/health": { "get": { "summary": "Kiểm tra trạng thái động cơ" } },
+            "/api/v1/voices": { "get": { "summary": "Lấy danh sách 25 giọng có sẵn và giọng đã nhân bản" } },
+            "/api/v1/tts": {
+                "get": { "summary": "Tổng hợp WAV qua query string (?text=...&voice=...) dùng trực tiếp cho <audio src>" },
+                "post": { "summary": "Tổng hợp WAV nhị phân hoặc JSON Base64 (format: 'wav' | 'json')" }
+            },
+            "/api/v1/tts/stream": { "post": { "summary": "Phát âm thanh tức thì PCM16 48 kHz (TTFA < 1s)" } },
+            "/api/v1/tts/clone-preview": { "post": { "summary": "Nhân bản đọc thử không lưu (multipart: file, text, denoise)" } },
+            "/api/v1/voices/clone": { "post": { "summary": "Nhân bản & lưu hồ sơ giọng theo tên người (multipart: file, name, description, denoise)" } },
+            "/api/v1/voices/{voice_name}": { "delete": { "summary": "Xóa hồ sơ giọng đã nhân bản" } },
+            "/api/v1/conversation": { "post": { "summary": "Ghép hội thoại nhiều giọng thành 1 tệp WAV 48 kHz" } },
+            "/v1/models": { "get": { "summary": "OpenAI-compatible models list" } },
+            "/v1/voices": { "get": { "summary": "OpenAI-compatible voices list" } },
+            "/v1/audio/speech": { "post": { "summary": "OpenAI-compatible speech endpoint (response_format: wav | pcm | json)" } },
+            "/embed/echoai-sdk.js": { "get": { "summary": "Browser JS SDK nhúng 3 dòng cho website khác" } }
+        }
+    }))
 }
 
 #[tokio::main]
@@ -873,7 +1084,8 @@ async fn main() -> anyhow::Result<()> {
         voices: RwLock::new(store),
         bundle,
         web_auth: parse_web_auth(),
-        api_key: std::env::var("VIENEU_API_KEY")
+        api_key: std::env::var("ECHOAI_API_KEY")
+            .or_else(|_| std::env::var("VIENEU_API_KEY"))
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
@@ -885,6 +1097,10 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         .route("/", get(serve_index))
+        .route("/docs", get(serve_docs))
+        .route("/api/docs", get(serve_docs))
+        .route("/api/openapi.json", get(api_openapi_json))
+        .route("/embed/echoai-sdk.js", get(serve_sdk_js))
         .route("/studio.css", get(serve_studio_css))
         .route("/tokens.css", get(serve_tokens_css))
         .route("/base.css", get(serve_base_css))
@@ -901,19 +1117,29 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/voices", get(api_voices))
         .route("/api/voices/clone", post(api_clone_voice))
         .route("/api/voices/{voice_name}", delete(api_delete_voice))
-        .route("/api/tts", post(api_tts))
+        .route("/api/tts", get(api_tts_get).post(api_tts))
         .route("/api/tts/stream", post(api_tts_stream))
         .route("/api/tts/clone-preview", post(api_clone_preview))
         .route("/api/conversation", post(api_conversation))
+        // Clean versioned external API (/api/v1/*) cho web & hệ thống bên ngoài
+        .route("/api/v1/voices", get(api_v1_voices))
+        .route("/api/v1/voices/clone", post(api_clone_voice))
+        .route("/api/v1/voices/{voice_name}", delete(api_delete_voice))
+        .route("/api/v1/tts", get(api_tts_get).post(api_tts))
+        .route("/api/v1/tts/stream", post(api_tts_stream))
+        .route("/api/v1/tts/clone-preview", post(api_clone_preview))
+        .route("/api/v1/conversation", post(api_conversation))
+        // OpenAI-compatible API (/v1/*)
         .route("/v1/models", get(openai_models))
         .route("/v1/voices", get(openai_voices))
         .route("/v1/audio/speech", post(openai_speech))
         .layer(DefaultBodyLimit::max(30 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
+        .layer(build_cors_layer())
         .with_state(state);
 
     let addr: SocketAddr = format!("{host}:{port}").parse()?;
-    info!("Khởi chạy EchoAI v1.3 (Rust AVX2 + Pre-Gzip + Streaming) tại http://{addr}");
+    info!("Khởi chạy EchoAI v1.4 (Rust AVX2 + CORS Public API + SDK + Streaming) tại http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
     Ok(())

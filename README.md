@@ -140,44 +140,70 @@ ORT_DYLIB_PATH=/path/to/libonnxruntime.so HOST=127.0.0.1 PORT=7860 ./target/rele
 | `VIENEU_ACOUSTIC_THREADS` | `2` | Số luồng CPU cho mô hình acoustic decoder |
 | `VIENEU_CODEC_THREADS` | `6` | Số luồng CPU cho bộ giải mã codec 48 kHz |
 | `VIENEU_SPIN` | `1` | `1` bật intra-op spinning (nhanh hơn trên Xeon); đặt `0` nếu muốn tiết kiệm CPU khi rỗi |
+| `ECHOAI_CORS_ORIGINS` | `*` | Domain web khác được phép gọi API (`*` cho mọi web, hoặc danh sách cách nhau bằng dấu phẩy) |
 | `VIENEU_WEB_AUTH` | *(trống)* | Bật Basic Auth cho web UI theo định dạng `user:password` |
-| `VIENEU_API_KEY` | *(trống)* | Bảo vệ các điểm cuối API bằng `Authorization: Bearer <key>` |
+| `ECHOAI_API_KEY` | *(trống)* | Bảo vệ `/api/v1/*` và `/v1/*` bằng `Authorization: Bearer <key>` hoặc `X-API-Key: <key>` |
 
 ---
 
-## Ví dụ gọi API
+## Tích hợp API cho Website khác (CORS sẵn sàng)
 
-### 1. Tổng hợp giọng nói (WAV 48 kHz)
+- **Trang tài liệu & thử API trực tuyến:** [https://echoai.ktd.edu.vn/docs](https://echoai.ktd.edu.vn/docs)
+- **OpenAPI 3.1 Spec:** [https://echoai.ktd.edu.vn/api/openapi.json](https://echoai.ktd.edu.vn/api/openapi.json)
+- **Browser JS SDK (nhúng 3 dòng):** [https://echoai.ktd.edu.vn/embed/echoai-sdk.js](https://echoai.ktd.edu.vn/embed/echoai-sdk.js)
+
+### Cách 1: Nhúng SDK 3 dòng vào bất kỳ website nào
+
+```html
+<script src="https://echoai.ktd.edu.vn/embed/echoai-sdk.js"></script>
+<script>
+  const echo = EchoAI.create({ baseUrl: "https://echoai.ktd.edu.vn" });
+  // Phát tức thì dưới 1 giây (Stream PCM16 48 kHz)
+  echo.stream("Xin chào các bạn sinh viên Đại học Kiến trúc!", { voice: "Ngọc Huyền" });
+</script>
+```
+
+### Cách 2: Trả về JSON + Base64 (`data_url` phát thẳng trên React / Vue / Next.js)
+
+```js
+const resp = await fetch("https://echoai.ktd.edu.vn/api/v1/tts", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    text: "Xin chào từ hệ thống bài giảng trực tuyến!",
+    voice: "Ngọc Huyền",
+    format: "json",
+  }),
+});
+const data = await resp.json();
+new Audio(data.data_url).play();
+```
+
+### Cách 3: Nhúng trực tiếp bằng thẻ HTML `<audio>` không cần JS
+
+```html
+<audio controls src="https://echoai.ktd.edu.vn/api/v1/tts?voice=Ng%E1%BB%8Dc%20Huy%E1%BB%81n&text=Xin%20ch%C3%A0o"></audio>
+```
+
+### Cách 4: Gọi từ Backend (`cURL` / Python / OpenAI SDK)
 
 ```bash
-curl -X POST https://echoai.ktd.edu.vn/api/tts \
+# 1) Lấy danh sách giọng (gồm cả giọng đã nhân bản)
+curl https://echoai.ktd.edu.vn/api/v1/voices
+
+# 2) Tổng hợp WAV 48 kHz
+curl -X POST https://echoai.ktd.edu.vn/api/v1/tts \
   -H "Content-Type: application/json" \
   -d '{"text": "Xin chào các bạn sinh viên Đại học Kiến trúc!", "voice": "Ngọc Huyền"}' \
   --output output.wav
-```
 
-### 2. Streaming âm thanh tức thì (PCM16 48 kHz)
-
-```bash
-curl -N -X POST https://echoai.ktd.edu.vn/api/tts/stream \
-  -H "Content-Type: application/json" \
-  -d '{"text": "Đây là luồng âm thanh phát tức thì từ máy chủ EchoAI."}' \
-  --output stream.pcm
-```
-
-### 3. Nhân bản giọng nói tức thì (từ tệp mẫu 3–8 giây)
-
-```bash
-curl -X POST https://echoai.ktd.edu.vn/api/tts/clone-preview \
+# 3) Nhân bản & lưu hồ sơ giọng mới theo tên người
+curl -X POST https://echoai.ktd.edu.vn/api/v1/voices/clone \
   -F "file=@sample_5s.wav" \
-  -F "text=Chào mừng các bạn đến với bài giảng kiến trúc hiện đại." \
-  -F "denoise=true" \
-  --output cloned.wav
-```
+  -F "name=Thầy Hùng" \
+  -F "denoise=true"
 
-### 4. Điểm cuối tương thích OpenAI SDK
-
-```bash
+# 4) Chuẩn OpenAI SDK (response_format: wav | pcm | json)
 curl -X POST https://echoai.ktd.edu.vn/v1/audio/speech \
   -H "Content-Type: application/json" \
   -d '{"model": "echoai-v3-turbo", "input": "Xin chào từ EchoAI!", "voice": "Hải Đăng"}' \

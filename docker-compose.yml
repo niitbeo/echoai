@@ -20,6 +20,7 @@ services:
       VIENEU_ACOUSTIC_THREADS: "2"
       VIENEU_CODEC_THREADS: "6"
       VIENEU_SPIN: "1"
+      ECHOAI_CORS_ORIGINS: "*"
       # Optional security (uncomment if deploying publicly with auth):
       # VIENEU_WEB_AUTH: "admin:strong-password"
-      # VIENEU_API_KEY: "your-secret-api-key"
+      # ECHOAI_API_KEY: "your-secret-api-key"
