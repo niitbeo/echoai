@@ -2,41 +2,61 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fa">
   <title>EchoAI API | Tài liệu tích hợp cho ứng dụng Web &amp; LMS</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/studio.css?v=15">
   <style>
-    .docs-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); gap: var(--space-5); align-items: start; }
+    .docs-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); gap: var(--space-lg); align-items: start; }
     @media (max-width: 980px) { .docs-grid { grid-template-columns: 1fr; } }
+    .docs-grid > .pane { border: var(--rule-hair) solid var(--color-rule-strong); background: var(--color-paper); }
     .code-block {
-      background: #14181f; color: #e8edf5; border: 1px solid var(--border-strong);
-      padding: var(--space-4); font-family: var(--font-mono); font-size: 0.8125rem;
-      line-height: 1.55; overflow-x: auto; white-space: pre; margin: 0;
+      background: #14181f; color: #e8edf5; border: var(--rule-hair) solid var(--color-rule-strong);
+      padding: var(--space-md); font-family: var(--font-mono); font-size: 0.8125rem;
+      line-height: 1.55; overflow-x: auto; white-space: pre; margin: 0; max-width: 100%;
     }
     .code-head {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: var(--space-2) var(--space-3); background: var(--surface-muted);
-      border: 1px solid var(--border-strong); border-bottom: 0;
+      display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs);
+      padding: var(--space-xs) var(--space-sm); background: var(--color-paper-2);
+      border: var(--rule-hair) solid var(--color-rule-strong); border-bottom: 0;
       font-size: 0.8125rem; font-weight: 500;
     }
+    .table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: var(--rule-hair) solid var(--color-rule); }
     .ep-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-    .ep-table th, .ep-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-    .ep-table th { background: var(--surface-muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .ep-table th, .ep-table td { padding: var(--space-sm); border-bottom: var(--rule-hair) solid var(--color-rule); text-align: left; vertical-align: top; }
+    .ep-table th { background: var(--color-paper-2); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
     .method-badge {
-      display: inline-block; padding: 2px 7px; font-family: var(--font-mono); font-size: 0.75rem;
+      display: inline-block; padding: var(--space-3xs) var(--space-xs); font-family: var(--font-mono); font-size: 0.75rem;
       font-weight: 600; border: 1px solid currentColor;
     }
     .m-get { color: #1d6f42; background: #eef8f1; }
     .m-post { color: #9c2b15; background: #fdf1ee; }
     .m-del { color: #8c1d18; background: #fbeaea; }
-    .stack-gap { display: flex; flex-direction: column; gap: var(--space-4); }
+    .stack-gap { display: flex; flex-direction: column; gap: var(--space-md); }
     .tester-result {
-      font-family: var(--font-mono); font-size: 0.8rem; background: var(--surface-muted);
-      border: 1px solid var(--border); padding: var(--space-3); white-space: pre-wrap; word-break: break-all;
+      font-family: var(--font-mono); font-size: 0.8rem; background: var(--color-paper-2);
+      border: var(--rule-hair) solid var(--color-rule); padding: var(--space-sm); white-space: pre-wrap; word-break: break-word;
+    }
+    .docs-nav-actions { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
+    @media (max-width: 48rem) {
+      .topbar-inner { flex-wrap: wrap; padding-block: var(--space-xs); }
+      .docs-nav-actions { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); }
+      .docs-nav-actions .btn { width: 100%; min-height: 40px; padding-inline: var(--space-xs); font-size: 0.75rem; text-decoration: none; }
+      .code-block { font-size: 0.74rem; padding: var(--space-sm); }
+      .section-header { flex-direction: column; align-items: flex-start; gap: var(--space-2xs); }
+      /* Convert API table into clean zero-overflow stacked cards on mobile */
+      .table-scroll { overflow-x: visible; border: none; }
+      .ep-table thead { display: none; }
+      .ep-table, .ep-table tbody, .ep-table tr, .ep-table td { display: block; width: 100%; }
+      .ep-table tr { border: var(--rule-hair) solid var(--color-rule); padding: var(--space-sm); margin-bottom: var(--space-xs); background: var(--color-paper-2); }
+      .ep-table td { border: none; padding: var(--space-3xs) 0; word-break: break-word; }
+      .ep-table td:first-child { display: inline-block; width: auto; margin-right: var(--space-xs); }
+      .ep-table td:nth-child(2) { display: inline-block; width: auto; font-weight: 600; }
+      .ep-table td:nth-child(3) { color: var(--color-ink-2); font-size: 0.8125rem; padding-top: var(--space-2xs); }
     }
   </style>
 </head>
@@ -53,10 +73,10 @@
         </svg>
         <span class="brand-name">EchoAI API</span>
       </a>
-      <div class="action-buttons">
-        <a class="btn btn-sm" href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI JSON</a>
-        <a class="btn btn-sm" href="/embed/echoai-sdk.js" target="_blank" rel="noopener">echoai-sdk.js</a>
-        <a class="btn btn-primary btn-sm" href="/">Mở phòng thu EchoAI</a>
+      <div class="docs-nav-actions">
+        <a class="btn btn-sm" href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI</a>
+        <a class="btn btn-sm" href="/embed/echoai-sdk.js" target="_blank" rel="noopener">SDK JS</a>
+        <a class="btn btn-primary btn-sm" href="/">Phòng thu</a>
       </div>
     </div>
   </header>
@@ -73,6 +93,7 @@
             Mọi điểm cuối đều đã bật <strong>CORS</strong> đầy đủ (<code>Access-Control-Allow-Origin</code> + expose <code>X-Audio-Duration</code>, <code>X-Gen-Time</code>, <code>X-RTF</code>, <code>X-Sample-Rate</code>), hỗ trợ trực tiếp trình duyệt web khác, hệ thống bài giảng LMS, Python, Node.js và OpenAI SDK.
           </p>
 
+          <div class="table-scroll">
           <table class="ep-table">
             <thead>
               <tr><th>Phương thức</th><th>Đường dẫn</th><th>Chức năng &amp; Định dạng trả về</th></tr>
@@ -120,6 +141,7 @@
               </tr>
             </tbody>
           </table>
+          </div>
         </section>
 
         <section class="pane-section stack-gap">

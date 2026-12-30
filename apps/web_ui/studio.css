@@ -16,6 +16,7 @@
   background: var(--color-paper);
   border-bottom: var(--rule-hair) solid var(--color-rule-strong);
   min-height: var(--banner-height);
+  padding-top: env(safe-area-inset-top);
 }
 
 .topbar-inner {
@@ -187,6 +188,26 @@
   white-space: nowrap;
 }
 
+.active-voice-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.mobile-voice-jump {
+  display: none;
+  align-items: center;
+  padding: var(--space-2xs) var(--space-sm);
+  border: var(--rule-hair) solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  color: var(--color-accent);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
 /* ── Form Controls & Buttons (Strict Architectural Consistency) ───────────── */
 .field {
   display: flex;
@@ -285,6 +306,9 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
 }
 
@@ -504,6 +528,7 @@
   position: relative;
   height: 112px;
   cursor: pointer;
+  touch-action: pan-y;
   border-bottom: var(--rule-hair) solid var(--color-rule);
 }
 
@@ -914,7 +939,7 @@
   gap: var(--space-md);
 }
 
-/* ── Responsive Breakpoints ───────────────────────────────────────────────── */
+/* ── Responsive Breakpoints (Tablet & Mobile-First Ergonomics) ────────────── */
 @media (max-width: 68rem) {
   .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -923,35 +948,12 @@
     border-right: none;
     border-bottom: var(--rule-hair) solid var(--color-rule-strong);
   }
+  .mobile-voice-jump {
+    display: inline-flex;
+  }
 }
 
 @media (max-width: 52rem) {
-  .topbar-inner {
-    flex-wrap: wrap;
-    gap: var(--space-sm);
-  }
-  .engine-bar {
-    width: 100%;
-    flex-wrap: wrap;
-  }
-  .select-compact {
-    flex: 1 1 140px;
-    min-width: 0;
-  }
-  .mode-tabs {
-    order: 3;
-    width: 100%;
-    flex-wrap: wrap;
-    border-left: none;
-    border-right: none;
-    border-top: var(--rule-hair) solid var(--color-rule);
-    padding-inline: 0;
-    padding-top: var(--space-xs);
-  }
-  .mode-tab {
-    padding: var(--space-2xs) var(--space-sm);
-    font-size: var(--text-xs);
-  }
   .capture-grid,
   .field-row,
   .params-grid {
@@ -962,5 +964,247 @@
   }
   .turn-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 48rem) {
+  :root {
+    --banner-height: 56px;
+  }
+
+  /* Compact 1-row architectural header: Brand + Engine Status only */
+  .topbar-inner {
+    flex-wrap: nowrap;
+    gap: var(--space-sm);
+    min-height: 56px;
+    padding-block: var(--space-xs);
+  }
+  .engine-bar {
+    width: auto;
+    flex-wrap: nowrap;
+    margin-left: auto;
+  }
+  #model-select,
+  #btn-load-model {
+    display: none;
+  }
+  .status-chip {
+    height: 32px;
+    padding-inline: var(--space-sm);
+    font-size: var(--text-xs);
+  }
+
+  /* Native fixed bottom navigation bar for thumb ergonomics */
+  .mode-tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-sticky-nav);
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3xs);
+    background: var(--color-paper);
+    border-left: none;
+    border-right: none;
+    border-top: var(--rule-hair) solid var(--color-rule-strong);
+    padding: var(--space-2xs) var(--space-xs) calc(var(--space-xs) + env(safe-area-inset-bottom));
+  }
+  .mode-tab {
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-2xs);
+    min-height: 52px;
+    padding: var(--space-2xs);
+    font-size: 0.72rem;
+    line-height: 1.15;
+    border-radius: var(--radius-sm);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mode-tab .btn-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Prevent iOS Safari auto-zoom on form controls */
+  .input,
+  .select,
+  .textarea {
+    font-size: 16px;
+  }
+  .input,
+  .select {
+    height: 44px;
+  }
+
+  /* Comfortable >= 44px mobile tap targets */
+  .btn {
+    min-height: 44px;
+    height: auto;
+    padding-block: var(--space-xs);
+  }
+  .btn-sm {
+    min-height: 40px;
+    height: auto;
+    padding-block: var(--space-xs);
+  }
+  .cue-btn,
+  .filter-btn {
+    min-height: 40px;
+    height: auto;
+    padding: var(--space-xs) var(--space-sm);
+    flex-shrink: 0;
+  }
+  .checkbox-inline {
+    min-height: 40px;
+  }
+  .checkbox-inline input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Leave clean room above the fixed bottom navigation bar */
+  .studio-footer {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 40rem) {
+  .studio-main {
+    padding-block: var(--space-sm) var(--space-lg);
+  }
+  .pane-section {
+    padding: var(--space-md);
+  }
+  .section-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-xs);
+    margin-bottom: var(--space-sm);
+  }
+  .section-meta {
+    white-space: normal;
+  }
+  .active-voice-wrap {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .textarea {
+    min-height: 144px;
+    padding: var(--space-sm);
+  }
+  .textarea-sm {
+    min-height: 96px;
+  }
+
+  /* Horizontal swipe strips for cues and voice filters */
+  .cue-group,
+  .filter-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    max-width: 100%;
+    padding-bottom: var(--space-3xs);
+  }
+  .cue-group::-webkit-scrollbar,
+  .filter-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Full-width primary CTAs & balanced 2-col secondary buttons */
+  .action-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-sm);
+  }
+  .action-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-xs);
+    width: 100%;
+  }
+  .action-buttons .btn {
+    width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+  .action-buttons .btn-primary {
+    grid-column: 1 / -1;
+  }
+  #voices-pager {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #voices-pager .action-buttons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Compact waveform & controls */
+  .waveform-shell {
+    padding: var(--space-sm);
+  }
+  .waveform-canvas-wrap {
+    height: 92px;
+  }
+  .waveform-controls {
+    gap: var(--space-xs);
+  }
+  .transport-group {
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+  }
+
+  /* Voice directory table: hide category column so names + descriptions breathe cleanly */
+  .voice-table th:nth-child(2),
+  .voice-table td:nth-child(2) {
+    display: none;
+  }
+  .voice-row td {
+    padding: var(--space-xs);
+  }
+  .voice-name {
+    font-size: var(--text-sm);
+  }
+  .row-actions .btn {
+    min-height: 36px;
+    padding-inline: var(--space-sm);
+  }
+
+  /* Recording box, specs, history & conversation turns */
+  .dropzone,
+  .recorder-box {
+    padding: var(--space-md);
+    min-height: 112px;
+  }
+  .recorder-box .action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .recorder-box .action-buttons .btn {
+    width: auto;
+  }
+  .spec-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3xs);
+  }
+  .history-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-xs);
+  }
+  .history-item .btn {
+    align-self: flex-start;
+  }
+  .turn-row .btn-ghost {
+    justify-self: end;
+  }
+  .footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-xs);
   }
 }

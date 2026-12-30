@@ -43,6 +43,17 @@ Xây dựng kịch bản đối thoại nhiều nhân vật với thời gian ng
 
 ![Tab 3 — Hội thoại đa giọng EchoAI](docs/images/03-conversation.png)
 
+### 4. Giao diện tối ưu cho Điện thoại (Mobile Web App & API Docs)
+Thanh tiêu đề gọn 1 dòng (`56px`), thanh điều hướng cố định dưới đáy màn hình (hỗ trợ safe-area iOS/Android), chống auto-zoom iOS (`16px`), vùng bấm `>= 44px`, dải trượt ngang thẻ lọc và trang `/docs` dạng thẻ dọc không tràn ngang.
+
+<p align="center">
+  <img src="docs/images/04-mobile-tts.png" alt="EchoAI Mobile — Tổng hợp giọng nói" width="30%" />
+  &nbsp;&nbsp;
+  <img src="docs/images/05-mobile-clone.png" alt="EchoAI Mobile — Nhân bản giọng nói" width="30%" />
+  &nbsp;&nbsp;
+  <img src="docs/images/06-mobile-docs.png" alt="EchoAI Mobile — Tài liệu API /docs" width="30%" />
+</p>
+
 ---
 
 ## Kiến trúc hệ thống

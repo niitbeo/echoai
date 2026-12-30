@@ -2,7 +2,10 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fa">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="EchoAI">
   <title>EchoAI | Phòng tổng hợp và nhân bản giọng nói tiếng Việt</title>
   <meta name="description" content="EchoAI — Phòng tổng hợp, phát tức thì và nhân bản giọng nói tiếng Việt 48 kHz viết thuần bằng Rust và ONNX Runtime.">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
@@ -10,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./studio.css">
+  <link rel="stylesheet" href="./studio.css?v=15">
 </head>
 <body>
   <header class="topbar">
@@ -73,7 +76,10 @@
         <div class="pane-section">
           <div class="section-header">
             <h2 class="section-title">Kịch bản văn bản</h2>
-            <span id="tts-active-voice-label" class="section-meta">Giọng đang chọn: Chưa chọn</span>
+            <div class="active-voice-wrap">
+              <span id="tts-active-voice-label" class="section-meta">Giọng đang chọn: Chưa chọn</span>
+              <a class="mobile-voice-jump" href="#voice-directory-pane">Đổi giọng</a>
+            </div>
           </div>
 
           <div class="field">
@@ -212,7 +218,7 @@
       </div>
 
       <!-- Right Architectural Column: Voice Directory Table -->
-      <aside class="pane">
+      <aside id="voice-directory-pane" class="pane">
         <div class="pane-section">
           <div class="section-header">
             <h2 class="section-title">Danh mục giọng nói</h2>
@@ -506,11 +512,11 @@
 
   <footer class="studio-footer">
     <div class="container footer-inner">
-      <span>EchoAI · Nền tảng giọng nói thuần Rust (mô hình VieNeu-TTS v3 Turbo &amp; sea-g2p, Apache-2.0)</span>
+      <span>EchoAI: Nền tảng giọng nói thuần Rust (mô hình VieNeu-TTS v3 Turbo &amp; sea-g2p, Apache-2.0)</span>
       <a class="mono-figure" href="./docs" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;text-underline-offset:3px;">Tài liệu tích hợp API (/docs · /embed/echoai-sdk.js)</a>
     </div>
   </footer>
 
-  <script src="./app.js" defer></script>
+  <script src="./app.js?v=15" defer></script>
 </body>
 </html>
