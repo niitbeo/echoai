@@ -129,43 +129,94 @@
       if (ctx.state === "suspended") await ctx.resume();
 
       const reader = res.body.getReader();
+      const prebufferSamples = Math.round(sr * (o.prebufferSec != null ? o.prebufferSec : 0.75));
+      const minSchedSamples = Math.round(sr * 0.12);
+      const fadeSamples = Math.round(sr * 0.006);
       let leftover = new Uint8Array(0);
-      let nextTime = ctx.currentTime + 0.04;
+      let pending = [];
+      let pendingLen = 0;
+      let started = false;
+      let nextTime = 0;
       let ttfaMs = null;
       let totalSamples = 0;
+
+      function applyFadeIn(arr, n) {
+        const len = Math.min(n, arr.length);
+        for (let i = 0; i < len; i++) {
+          arr[i] *= 0.5 - 0.5 * Math.cos((Math.PI * i) / len);
+        }
+      }
+
+      function flush(isFinal) {
+        if (pendingLen === 0) return;
+        const merged = new Float32Array(pendingLen);
+        let pos = 0;
+        for (let i = 0; i < pending.length; i++) {
+          merged.set(pending[i], pos);
+          pos += pending[i].length;
+        }
+        pending = [];
+        pendingLen = 0;
+
+        const now = ctx.currentTime;
+        if (!started) {
+          started = true;
+          nextTime = now + 0.06;
+          applyFadeIn(merged, fadeSamples);
+          ttfaMs = Math.round(performance.now() - t0);
+          if (typeof o.onFirstAudio === "function") o.onFirstAudio(ttfaMs);
+        } else if (nextTime < now - 0.005) {
+          nextTime = now + 0.15;
+          applyFadeIn(merged, fadeSamples);
+        } else if (nextTime < now) {
+          nextTime = now + 0.01;
+        }
+
+        if (isFinal && merged.length > fadeSamples) {
+          const start = merged.length - fadeSamples;
+          for (let i = 0; i < fadeSamples; i++) {
+            merged[start + i] *= 0.5 + 0.5 * Math.cos((Math.PI * i) / fadeSamples);
+          }
+        }
+
+        const buf = ctx.createBuffer(1, merged.length, sr);
+        buf.copyToChannel(merged, 0);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(nextTime);
+        nextTime += buf.duration;
+      }
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         if (!value || value.length === 0) continue;
 
-        const merged = new Uint8Array(leftover.length + value.length);
-        merged.set(leftover, 0);
-        merged.set(value, leftover.length);
-        const evenLen = merged.length - (merged.length % 2);
-        leftover = merged.slice(evenLen);
+        const mergedBytes = new Uint8Array(leftover.length + value.length);
+        mergedBytes.set(leftover, 0);
+        mergedBytes.set(value, leftover.length);
+        const evenLen = mergedBytes.length - (mergedBytes.length % 2);
+        leftover = mergedBytes.slice(evenLen);
         if (evenLen === 0) continue;
 
         const count = evenLen / 2;
         totalSamples += count;
-        if (ttfaMs === null) {
-          ttfaMs = Math.round(performance.now() - t0);
-          if (typeof o.onFirstAudio === "function") o.onFirstAudio(ttfaMs);
-        }
-
-        const view = new DataView(merged.buffer, merged.byteOffset, evenLen);
-        const buf = ctx.createBuffer(1, count, sr);
-        const ch = buf.getChannelData(0);
+        const view = new DataView(mergedBytes.buffer, mergedBytes.byteOffset, evenLen);
+        const floats = new Float32Array(count);
         for (let i = 0; i < count; i++) {
-          ch[i] = view.getInt16(i * 2, true) / 32768;
+          floats[i] = view.getInt16(i * 2, true) / 32768;
         }
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.connect(ctx.destination);
-        const startAt = Math.max(nextTime, ctx.currentTime + 0.01);
-        src.start(startAt);
-        nextTime = startAt + buf.duration;
+        pending.push(floats);
+        pendingLen += count;
+
+        if (!started) {
+          if (pendingLen >= prebufferSamples) flush(false);
+        } else if (pendingLen >= minSchedSamples) {
+          flush(false);
+        }
       }
+      flush(true);
 
       return {
         ttfaMs: ttfaMs,

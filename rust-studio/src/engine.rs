@@ -24,7 +24,8 @@ use tracing::{info, warn};
 const MAX_REF_SECONDS: f32 = 8.0;
 const DECODE_WINDOW: usize = 25;
 const DEFAULT_REP_WINDOW: usize = 64;
-const STREAM_LEADIN_FRAMES: usize = 4;
+// 6 frames = 480ms đầu tiên (nhanh + đủ ngữ cảnh codec), sau đó tăng lên 12–16 frames để RTF < 0.85
+const STREAM_LEADIN_FRAMES: usize = 6;
 
 // Tên tensor tĩnh — loại bỏ hoàn toàn cấp phát heap `format!()` trong vòng lặp decode
 const PAST_K_NAMES: [&str; 12] = [
@@ -1136,7 +1137,11 @@ impl VieNeuEngine {
         params: &SamplingParams,
         prof: &mut SynthesisProfile,
         mut on_audio_chunk: Option<&mut dyn FnMut(&[f32]) -> bool>,
+        is_cancelled: &dyn Fn() -> bool,
     ) -> Result<Vec<f32>> {
+        if is_cancelled() {
+            return Ok(Vec::new());
+        }
         let max_frames = 300usize.min(self.g2p.max_expected_frames(phonemes));
         let (t_prompt, prompt_embeds) = self.build_prompt_embeds(phonemes, anchor, ref_codes)?;
         let h_dim = self.heads.hidden;
@@ -1180,16 +1185,22 @@ impl VieNeuEngine {
         let mut codec = self.codec.take().context("Codec chưa sẵn sàng")?;
 
         if streaming {
-            // Chế độ Streaming: giải mã từng gói nhỏ và đẩy thẳng tới client
+            // Chế độ Streaming: giải mã gói tối ưu (6 -> 12 -> 16 frames) và dừng ngay nếu client ngắt kết nối
             let mut codec_state = codec.new_state()?;
-            let mut frame_buf: Vec<Vec<i64>> = Vec::with_capacity(16);
+            let mut frame_buf: Vec<Vec<i64>> = Vec::with_capacity(20);
             let mut emitted_samples = 0usize;
             let mut first_emit: Option<Instant> = None;
 
             let loop_res: Result<()> = (|| {
                 for t in 0..max_frames {
+                    if is_cancelled() {
+                        return Ok(());
+                    }
                     let (codes, eos) = self.acoustic_frame(&h, params, &mut hist, &mut rng, prof)?;
                     prof.frames += 1;
+                    if is_cancelled() {
+                        return Ok(());
+                    }
 
                     if !eos {
                         for (ch, &c) in codes.iter().enumerate() {
@@ -1236,16 +1247,19 @@ impl VieNeuEngine {
                         Some(t0) => {
                             let lead = (emitted_samples as f32 / self.sample_rate as f32)
                                 - t0.elapsed().as_secs_f32();
-                            if lead < 0.25 {
-                                STREAM_LEADIN_FRAMES
-                            } else if lead < 0.70 {
-                                6
-                            } else {
+                            if lead < 0.35 {
+                                8
+                            } else if lead < 0.90 {
                                 12
+                            } else {
+                                16
                             }
                         }
                     };
                     if frame_buf.len() >= target || eos {
+                        if is_cancelled() {
+                            return Ok(());
+                        }
                         let (wav_part, ms) = codec.decode_step_chunk(&frame_buf, &mut codec_state)?;
                         prof.codec_ms += ms;
                         frame_buf.clear();
@@ -1265,7 +1279,7 @@ impl VieNeuEngine {
                         break;
                     }
                 }
-                if !frame_buf.is_empty() {
+                if !frame_buf.is_empty() && !is_cancelled() {
                     let (wav_part, ms) = codec.decode_step_chunk(&frame_buf, &mut codec_state)?;
                     prof.codec_ms += ms;
                     if !wav_part.is_empty() {
@@ -1377,11 +1391,20 @@ impl VieNeuEngine {
         prof.chunks = chunks.len();
         let anchor = self.speaker_anchor(speaker_emb)?;
         let mut wav_chunks = Vec::with_capacity(chunks.len());
+        let never_cancel = || false;
         for ch in &chunks {
             let t_ph = Instant::now();
             let phonemes = self.g2p.phonemize_with_emotions(ch);
             prof.g2p_ms += t_ph.elapsed().as_secs_f32() * 1000.0;
-            let wav = self.infer_chunk_internal(&phonemes, &anchor, ref_codes, params, &mut prof, None)?;
+            let wav = self.infer_chunk_internal(
+                &phonemes,
+                &anchor,
+                ref_codes,
+                params,
+                &mut prof,
+                None,
+                &never_cancel,
+            )?;
             if !wav.is_empty() {
                 wav_chunks.push(wav);
             }
@@ -1390,34 +1413,40 @@ impl VieNeuEngine {
         Ok((merged, t0.elapsed().as_secs_f32(), prof))
     }
 
-    /// Tổng hợp streaming theo thời gian thực: gọi `on_chunk` ngay khi có từng mảng mẫu 48 kHz.
-    pub fn synthesize_stream<F>(
+    /// Tổng hợp streaming theo thời gian thực: gọi `on_chunk` ngay khi có từng mảng mẫu 48 kHz,
+    /// tự dừng tức thì khi `is_cancelled()` trả `true` (client đóng tab / hủy stream).
+    pub fn synthesize_stream<F, C>(
         &mut self,
         text: &str,
         speaker_emb: &[f32],
         ref_codes: Option<&[Vec<i64>]>,
         params: &SamplingParams,
         mut on_chunk: F,
+        is_cancelled: C,
     ) -> Result<SynthesisProfile>
     where
         F: FnMut(&[f32]) -> bool,
+        C: Fn() -> bool,
     {
         let mut prof = SynthesisProfile::default();
         let t_g2p = Instant::now();
         let (chunks, gaps) = self.g2p.split_to_chunks(text, params.max_chars);
         prof.g2p_ms += t_g2p.elapsed().as_secs_f32() * 1000.0;
-        if chunks.is_empty() {
+        if chunks.is_empty() || is_cancelled() {
             return Ok(prof);
         }
         prof.chunks = chunks.len();
         let anchor = self.speaker_anchor(speaker_emb)?;
         for (idx, ch) in chunks.iter().enumerate() {
+            if is_cancelled() {
+                break;
+            }
             let t_ph = Instant::now();
             let phonemes = self.g2p.phonemize_with_emotions(ch);
             prof.g2p_ms += t_ph.elapsed().as_secs_f32() * 1000.0;
             let mut alive = true;
             let mut forward = |samples: &[f32]| -> bool {
-                if !on_chunk(samples) {
+                if is_cancelled() || !on_chunk(samples) {
                     alive = false;
                     return false;
                 }
@@ -1430,8 +1459,9 @@ impl VieNeuEngine {
                 params,
                 &mut prof,
                 Some(&mut forward),
+                &is_cancelled,
             )?;
-            if !alive {
+            if !alive || is_cancelled() {
                 break;
             }
             if idx + 1 < chunks.len() {

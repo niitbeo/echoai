@@ -676,20 +676,42 @@ async fn api_tts_stream(State(st): State<Arc<AppState>>, Json(req): Json<TtsReq>
     let st_clone = st.clone();
 
     tokio::task::spawn_blocking(move || {
+        // Bỏ qua ngay nếu client đã ngắt kết nối khi đang chờ hàng đợi
+        if tx.is_closed() {
+            return;
+        }
         let mut guard = st_clone.engine.lock().unwrap();
+        if tx.is_closed() {
+            return;
+        }
         let Some(eng) = guard.as_mut() else {
             return;
         };
-        let _ = eng.synthesize_stream(
+        let t_start = Instant::now();
+        let tx_cancel = tx.clone();
+        let res = eng.synthesize_stream(
             &text,
             &voice_entry.speaker_emb,
             voice_entry.codes.as_deref(),
             &params,
             |samples| {
+                if tx.is_closed() {
+                    return false;
+                }
                 let bytes = pcm16_le_bytes(samples);
                 tx.blocking_send(Ok(bytes)).is_ok()
             },
+            move || tx_cancel.is_closed(),
         );
+        match res {
+            Ok(prof) => info!(
+                "Stream xong trong {:.2}s (cancelled={}) | {}",
+                t_start.elapsed().as_secs_f32(),
+                tx.is_closed(),
+                prof.header_value()
+            ),
+            Err(e) => error!("Lỗi stream TTS: {e:#}"),
+        }
     });
 
     let stream = ReceiverStream::new(rx);

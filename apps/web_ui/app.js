@@ -771,8 +771,36 @@
   });
 
   // ── Phát tức thì (Real-Time Streaming PCM16 48 kHz qua Web Audio API) ─────
+  // Dùng bộ đệm chống giật (jitter pre-buffer 0.75s) + làm mượt biên khi mạng chập chờn để không bị rè/tách tiếng.
+  let activeStreamAbort = null;
+  let activeStreamCtx = null;
+
+  function stopActiveStream() {
+    if (activeStreamAbort) {
+      try { activeStreamAbort.abort(); } catch {}
+      activeStreamAbort = null;
+    }
+    if (activeStreamCtx) {
+      try { activeStreamCtx.close(); } catch {}
+      activeStreamCtx = null;
+    }
+  }
+
+  function applyFadeIn(samples, fadeLen) {
+    const n = Math.min(fadeLen, samples.length);
+    for (let i = 0; i < n; i++) {
+      const w = 0.5 - 0.5 * Math.cos((Math.PI * i) / n);
+      samples[i] *= w;
+    }
+  }
+
   if ($("btn-tts-stream")) {
     $("btn-tts-stream").addEventListener("click", async () => {
+      // Nếu đang stream mà bấm lại -> dừng ngay tức thì
+      if (activeStreamAbort) {
+        stopActiveStream();
+        return;
+      }
       const text = $("tts-text").value.trim();
       if (!text) {
         showAlert($("tts-alert"), "Vui lòng nhập văn bản trước khi phát.");
@@ -780,26 +808,93 @@
         return;
       }
       showAlert($("tts-alert"), "");
+      stopActiveStream();
       ttsPlayer.stop();
       $("tts-empty").hidden = true;
       $("tts-player-shell").hidden = true;
       $("tts-loading").hidden = false;
       $("btn-tts-generate").disabled = true;
-      $("btn-tts-stream").disabled = true;
+      const streamBtn = $("btn-tts-stream");
+      const origStreamLabel = streamBtn.textContent;
+      streamBtn.textContent = "Dừng phát";
+
+      const abortCtrl = new AbortController();
+      activeStreamAbort = abortCtrl;
 
       const t0 = performance.now();
       let ttfaMs = null;
       const sr = state.engine.sample_rate || 48000;
       const actx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: sr });
+      activeStreamCtx = actx;
+      if (actx.state === "suspended") {
+        await actx.resume().catch(() => {});
+      }
+
+      // Đệm trước 0.75s âm thanh trước khi bắt đầu phát -> triệt tiêu hoàn toàn hiện tượng rè/hụt đệm trên VPS CPU
+      const PREBUFFER_SAMPLES = Math.round(sr * 0.75);
+      const MIN_SCHED_SAMPLES = Math.round(sr * 0.12); // Gom tối thiểu 120ms/buffer để Web Audio không tách gói
+      const FADE_SAMPLES = Math.round(sr * 0.006); // 6ms cosine fade chống click khi hồi phục underrun
+
+      let startedPlayback = false;
       let nextPlayTime = 0;
       const allChunks = [];
       let totalSamples = 0;
       let leftover = new Uint8Array(0);
+      let pendingFloats = [];
+      let pendingLen = 0;
+
+      function flushPendingToAudio(isFinal) {
+        if (pendingLen === 0) return;
+        const merged = new Float32Array(pendingLen);
+        let pos = 0;
+        for (const arr of pendingFloats) {
+          merged.set(arr, pos);
+          pos += arr.length;
+        }
+        pendingFloats = [];
+        pendingLen = 0;
+
+        const now = actx.currentTime;
+        let recovered = false;
+        if (!startedPlayback) {
+          startedPlayback = true;
+          nextPlayTime = now + 0.06;
+          applyFadeIn(merged, FADE_SAMPLES);
+          ttfaMs = Math.round(performance.now() - t0);
+          $("tts-monitor-caption").textContent = `Đang phát trực tiếp (âm thanh đầu tiên: ${ttfaMs} ms)`;
+        } else if (nextPlayTime < now - 0.005) {
+          // Chỉ đẩy lại mốc thời gian khi thực sự bị underrun (không chèn khoảng trống 20ms gây rè!)
+          nextPlayTime = now + 0.15;
+          recovered = true;
+          applyFadeIn(merged, FADE_SAMPLES);
+        } else if (nextPlayTime < now) {
+          nextPlayTime = now + 0.01;
+        }
+
+        if (isFinal && merged.length > FADE_SAMPLES) {
+          // Làm mượt nhẹ cuối câu tránh tiếng "tách" khi ngắt buffer cuối
+          const start = merged.length - FADE_SAMPLES;
+          for (let i = 0; i < FADE_SAMPLES; i++) {
+            const w = 0.5 + 0.5 * Math.cos((Math.PI * i) / FADE_SAMPLES);
+            merged[start + i] *= w;
+          }
+        }
+
+        const abuf = actx.createBuffer(1, merged.length, sr);
+        abuf.copyToChannel(merged, 0);
+        const src = actx.createBufferSource();
+        src.buffer = abuf;
+        src.connect(actx.destination);
+        src.start(nextPlayTime);
+        nextPlayTime += abuf.duration;
+        return recovered;
+      }
 
       try {
         const res = await fetch("/api/tts/stream", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: abortCtrl.signal,
           body: JSON.stringify({
             text,
             voice: state.selectedVoice || null,
@@ -839,22 +934,20 @@
           }
           allChunks.push(floats);
           totalSamples += nSamp;
+          pendingFloats.push(floats);
+          pendingLen += nSamp;
 
-          if (ttfaMs === null) {
-            ttfaMs = Math.round(performance.now() - t0);
-            $("tts-monitor-caption").textContent = `Đang phát trực tiếp (âm thanh đầu tiên: ${ttfaMs} ms)`;
+          if (!startedPlayback) {
+            if (pendingLen >= PREBUFFER_SAMPLES) {
+              flushPendingToAudio(false);
+            }
+          } else if (pendingLen >= MIN_SCHED_SAMPLES) {
+            flushPendingToAudio(false);
           }
-
-          const abuf = actx.createBuffer(1, nSamp, sr);
-          abuf.copyToChannel(floats, 0);
-          const src = actx.createBufferSource();
-          src.buffer = abuf;
-          src.connect(actx.destination);
-          const now = actx.currentTime;
-          if (nextPlayTime < now + 0.02) nextPlayTime = now + 0.02;
-          src.start(nextPlayTime);
-          nextPlayTime += abuf.duration;
         }
+
+        // Xả nốt phần âm thanh còn lại (hoặc phát ngay nếu câu ngắn hơn 0.75s)
+        flushPendingToAudio(true);
 
         const totalGenSec = (performance.now() - t0) / 1000;
         const merged = new Float32Array(totalSamples);
@@ -889,12 +982,22 @@
           filename,
         });
       } catch (err) {
-        $("tts-loading").hidden = true;
-        $("tts-empty").hidden = false;
-        showAlert($("tts-alert"), `Phát trực tiếp thất bại: ${err.message}`);
+        if (err && err.name === "AbortError") {
+          $("tts-loading").hidden = true;
+          $("tts-empty").hidden = false;
+          $("tts-monitor-caption").textContent = "Đã dừng phát trực tiếp";
+        } else {
+          $("tts-loading").hidden = true;
+          $("tts-empty").hidden = false;
+          showAlert($("tts-alert"), `Phát trực tiếp thất bại: ${err.message}`);
+        }
       } finally {
+        if (activeStreamAbort === abortCtrl) {
+          activeStreamAbort = null;
+        }
+        streamBtn.textContent = origStreamLabel;
         $("btn-tts-generate").disabled = state.engine.state !== "ready";
-        $("btn-tts-stream").disabled = state.engine.state !== "ready";
+        streamBtn.disabled = state.engine.state !== "ready";
       }
     });
   }
